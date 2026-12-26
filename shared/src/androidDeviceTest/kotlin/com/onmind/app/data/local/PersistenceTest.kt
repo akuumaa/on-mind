@@ -2,7 +2,7 @@ package com.onmind.app.data.local
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.onmind.app.data.repository.ExampleRepository
+import com.onmind.app.data.repository.RoomExampleRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -27,7 +27,7 @@ class PersistenceTest {
             )
 
             val id = try {
-                val repository = ExampleRepository(
+                val repository = RoomExampleRepository(
                     database.exampleDao()
                 )
 
@@ -46,7 +46,7 @@ class PersistenceTest {
             )
 
             try {
-                val repository = ExampleRepository(
+                val repository = RoomExampleRepository(
                     reopenedDatabase.exampleDao()
                 )
 
