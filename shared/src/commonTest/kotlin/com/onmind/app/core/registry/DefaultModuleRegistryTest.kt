@@ -1,0 +1,246 @@
+package com.onmind.app.core.registry
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.onmind.app.core.DefaultCoreServices
+import com.onmind.app.core.api.CoreServices
+import com.onmind.app.core.api.config.ModuleConfig
+import com.onmind.app.core.api.module.ModuleCategory
+import com.onmind.app.core.api.module.ModuleDescriptor
+import com.onmind.app.core.api.module.OnMindModule
+import com.onmind.app.core.config.InMemoryModuleConfigRepository
+import com.onmind.app.core.event.DefaultCoreEventBus
+import com.onmind.app.core.storage.InMemoryModuleStorageProvider
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class DefaultModuleRegistryTest {
+
+    private val testIcon = ImageVector.Builder(
+        name = "TestIcon",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).build()
+
+    private fun createRegistry(
+        repo: InMemoryModuleConfigRepository = InMemoryModuleConfigRepository()
+    ): DefaultModuleRegistry {
+        val services = DefaultCoreServices(
+            eventBus = DefaultCoreEventBus(),
+            storage = InMemoryModuleStorageProvider()
+        )
+        return DefaultModuleRegistry(coreServices = services, configRepository = repo)
+    }
+
+    private fun fakeModule(
+        id: String,
+        category: ModuleCategory = ModuleCategory.ADD_ON,
+        canBeDisabled: Boolean = (category == ModuleCategory.ADD_ON),
+        defaultEnabled: Boolean = (category == ModuleCategory.CORE),
+        requiredModuleIds: Set<String> = emptySet()
+    ): FakeModule = FakeModule(
+        descriptor = ModuleDescriptor(
+            id = id,
+            name = id.replaceFirstChar { it.uppercase() },
+            shortDescription = "$id description",
+            icon = testIcon,
+            accentColorHex = 0xFF2196F3,
+            category = category,
+            canBeDisabled = canBeDisabled,
+            defaultEnabled = defaultEnabled,
+            requiredModuleIds = requiredModuleIds
+        )
+    )
+
+    @Test
+    fun registerTriggersLifecycleAndRejectsDuplicateIds() = runTest {
+        val registry = createRegistry()
+        val tasks = fakeModule("tasks", category = ModuleCategory.CORE)
+        val kiri = fakeModule("kiri", category = ModuleCategory.ADD_ON)
+
+        registry.register(tasks)
+        registry.register(kiri)
+
+        assertEquals(listOf("register", "enable"), tasks.lifecycleEvents)
+        assertEquals(listOf("register"), kiri.lifecycleEvents)
+        assertSame(tasks, registry.getModule("tasks"))
+        assertEquals(listOf("tasks"), registry.enabledModules.value.map { it.descriptor.id })
+        assertEquals(listOf("tasks"), registry.moreModules.value.map { it.descriptor.id })
+        assertEquals(emptyList(), registry.favoriteModules.value)
+
+        assertFailsWith<IllegalArgumentException> {
+            registry.register(fakeModule("tasks", category = ModuleCategory.CORE))
+        }
+    }
+
+    @Test
+    fun restoresPersistedConfigAndFavoriteOrderingAcrossRestarts() = runTest {
+        val repo = InMemoryModuleConfigRepository(
+            initialConfigs = listOf(
+                ModuleConfig("tasks", isEnabled = true, isFavorite = true, favoriteOrder = 1),
+                ModuleConfig("notes", isEnabled = true, isFavorite = true, favoriteOrder = 0),
+                ModuleConfig("kiri", isEnabled = true, isFavorite = false, favoriteOrder = null)
+            )
+        )
+        val registry = createRegistry(repo)
+
+        registry.register(fakeModule("tasks", category = ModuleCategory.CORE))
+        registry.register(fakeModule("notes", category = ModuleCategory.CORE))
+        registry.register(fakeModule("kiri", category = ModuleCategory.ADD_ON))
+
+        assertEquals(listOf("notes", "tasks"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(listOf("kiri"), registry.moreModules.value.map { it.descriptor.id })
+    }
+
+    @Test
+    fun setEnabledRespectsCanBeDisabledUnpinsFavoriteAndPersists() = runTest {
+        val repo = InMemoryModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val tasks = fakeModule("tasks", category = ModuleCategory.CORE)
+        val kiri = fakeModule("kiri", category = ModuleCategory.ADD_ON)
+        val pomodoro = fakeModule("pomodoro", category = ModuleCategory.ADD_ON)
+
+        registry.register(tasks)
+        registry.register(kiri)
+        registry.register(pomodoro)
+
+        // Core module with canBeDisabled = false cannot be disabled
+        assertFalse(registry.setEnabled("tasks", false))
+        assertTrue(registry.enabledModules.value.any { it.descriptor.id == "tasks" })
+
+        // Enable Kiri & Pomodoro and pin both
+        assertTrue(registry.setEnabled("kiri", true))
+        assertTrue(registry.setEnabled("pomodoro", true))
+        assertTrue(registry.setFavorite("kiri", true))
+        assertTrue(registry.setFavorite("pomodoro", true))
+        assertEquals(listOf("kiri", "pomodoro"), registry.favoriteModules.value.map { it.descriptor.id })
+
+        // Disabling Kiri unpins it, compacts Pomodoro to slot 0, and triggers onDisable
+        assertTrue(registry.setEnabled("kiri", false))
+        assertEquals(listOf("register", "enable", "disable"), kiri.lifecycleEvents)
+        assertEquals(listOf("pomodoro"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(0, repo.getByModuleId("pomodoro")?.favoriteOrder)
+        assertEquals(false, repo.getByModuleId("kiri")?.isEnabled)
+        assertEquals(false, repo.getByModuleId("kiri")?.isFavorite)
+    }
+
+    @Test
+    fun enforcesFavoriteSlotLimitAndReordering() = runTest {
+        val repo = InMemoryModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val ids = listOf("tasks", "notes", "calendar", "habits")
+        ids.forEach { registry.register(fakeModule(it, category = ModuleCategory.CORE)) }
+
+        val disabledAddon = fakeModule("kiri", category = ModuleCategory.ADD_ON)
+        registry.register(disabledAddon)
+
+        // Cannot favorite a disabled module
+        assertFalse(registry.setFavorite("kiri", true))
+
+        // Pin up to MAX_FAVORITE_SLOTS (3)
+        assertTrue(registry.setFavorite("tasks", true))
+        assertTrue(registry.setFavorite("notes", true))
+        assertTrue(registry.setFavorite("calendar", true))
+        assertFalse(registry.setFavorite("habits", true))
+
+        assertEquals(listOf("tasks", "notes", "calendar"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(listOf("habits"), registry.moreModules.value.map { it.descriptor.id })
+
+        // Reorder favorites (with an unknown/non-favorite ID ignored safely)
+        registry.reorderFavorites(listOf("calendar", "unknown", "tasks", "notes"))
+        assertEquals(listOf("calendar", "tasks", "notes"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(0, repo.getByModuleId("calendar")?.favoriteOrder)
+        assertEquals(1, repo.getByModuleId("tasks")?.favoriteOrder)
+        assertEquals(2, repo.getByModuleId("notes")?.favoriteOrder)
+
+        // Unpin middle favorite -> compacts remaining slots cleanly
+        assertTrue(registry.setFavorite("tasks", false))
+        assertEquals(listOf("calendar", "notes"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(listOf("tasks", "habits"), registry.moreModules.value.map { it.descriptor.id })
+        assertEquals(0, repo.getByModuleId("calendar")?.favoriteOrder)
+        assertEquals(1, repo.getByModuleId("notes")?.favoriteOrder)
+    }
+
+    @Test
+    fun respectsRequiredModuleIdsWhenToggling() = runTest {
+        val registry = createRegistry()
+        val base = fakeModule("tracker", category = ModuleCategory.ADD_ON)
+        val dependent = fakeModule(
+            id = "companion",
+            category = ModuleCategory.ADD_ON,
+            requiredModuleIds = setOf("tracker")
+        )
+
+        registry.register(base)
+        registry.register(dependent)
+
+        // Cannot enable dependent while dependency is disabled
+        assertFalse(registry.setEnabled("companion", true))
+
+        assertTrue(registry.setEnabled("tracker", true))
+        assertTrue(registry.setEnabled("companion", true))
+
+        // Cannot disable dependency while dependent is still enabled
+        assertFalse(registry.setEnabled("tracker", false))
+
+        assertTrue(registry.setEnabled("companion", false))
+        assertTrue(registry.setEnabled("tracker", false))
+    }
+
+    @Test
+    fun unregisterRemovesAddOnTriggersLifecycleAndDeletesConfig() = runTest {
+        val repo = InMemoryModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val core = fakeModule("tasks", category = ModuleCategory.CORE)
+        val addon = fakeModule("pomodoro", category = ModuleCategory.ADD_ON)
+
+        registry.register(core)
+        registry.register(addon)
+        assertTrue(registry.setEnabled("pomodoro", true))
+        assertTrue(registry.setFavorite("pomodoro", true))
+
+        assertFailsWith<IllegalArgumentException> {
+            registry.unregister("tasks")
+        }
+
+        registry.unregister("pomodoro")
+        assertNull(registry.getModule("pomodoro"))
+        assertNull(repo.getByModuleId("pomodoro"))
+        assertEquals(listOf("register", "enable", "disable", "uninstall"), addon.lifecycleEvents)
+        assertEquals(emptyList(), registry.favoriteModules.value)
+    }
+
+    private class FakeModule(
+        override val descriptor: ModuleDescriptor
+    ) : OnMindModule {
+        val lifecycleEvents = mutableListOf<String>()
+
+        @Composable
+        override fun Content(core: CoreServices) = Unit
+
+        override suspend fun onRegister(core: CoreServices) {
+            lifecycleEvents.add("register")
+        }
+
+        override suspend fun onEnable(core: CoreServices) {
+            lifecycleEvents.add("enable")
+        }
+
+        override suspend fun onDisable() {
+            lifecycleEvents.add("disable")
+        }
+
+        override suspend fun onUninstall() {
+            lifecycleEvents.add("uninstall")
+        }
+    }
+}
