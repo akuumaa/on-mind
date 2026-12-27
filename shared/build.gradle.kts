@@ -89,6 +89,7 @@ kotlin {
             api(project(":core:api"))
             implementation(project(":core:ui"))
             implementation(project(":core:data"))
+            implementation(project(":feature:sample"))
 
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
