@@ -219,6 +219,82 @@ class DefaultModuleRegistryTest {
         assertEquals(emptyList(), registry.favoriteModules.value)
     }
 
+    @Test
+    fun moreModulesStrictlyEqualsEnabledMinusFavoritesAcrossAllTransitions() = runTest {
+        val registry = createRegistry()
+        listOf("tasks", "notes", "calendar", "habits").forEach {
+            registry.register(fakeModule(it, category = ModuleCategory.CORE))
+        }
+        registry.register(fakeModule("kiri", category = ModuleCategory.ADD_ON))
+
+        fun assertMoreInvariant() {
+            val enabledIds = registry.enabledModules.value.map { it.descriptor.id }
+            val favoriteIds = registry.favoriteModules.value.map { it.descriptor.id }.toSet()
+            val expectedMore = enabledIds.filterNot { it in favoriteIds }
+            assertEquals(expectedMore, registry.moreModules.value.map { it.descriptor.id })
+        }
+
+        // 0 favorites
+        assertMoreInvariant()
+
+        // 1, 2, 3 favorites
+        assertTrue(registry.setFavorite("tasks", true))
+        assertMoreInvariant()
+        assertTrue(registry.setFavorite("notes", true))
+        assertMoreInvariant()
+        assertTrue(registry.setEnabled("kiri", true))
+        assertTrue(registry.setFavorite("kiri", true))
+        assertMoreInvariant()
+
+        // Reorder and disable a favorited add-on
+        registry.reorderFavorites(listOf("kiri", "tasks", "notes"))
+        assertMoreInvariant()
+        assertTrue(registry.setEnabled("kiri", false))
+        assertMoreInvariant()
+
+        // Re-enable -> returns to moreModules, not automatically re-favorited
+        assertTrue(registry.setEnabled("kiri", true))
+        assertMoreInvariant()
+        assertTrue("kiri" in registry.moreModules.value.map { it.descriptor.id })
+    }
+
+    @Test
+    fun handlesUnknownModuleIdsAndIdempotentTogglesWithoutDuplicateCallbacks() = runTest {
+        val registry = createRegistry()
+        val kiri = fakeModule("kiri", category = ModuleCategory.ADD_ON)
+        registry.register(kiri)
+
+        assertFalse(registry.setEnabled("nonexistent", true))
+        assertFalse(registry.setFavorite("nonexistent", true))
+        assertNull(registry.getModule("nonexistent"))
+
+        // Idempotent disable when already disabled -> no onDisable()
+        assertTrue(registry.setEnabled("kiri", false))
+        assertEquals(listOf("register"), kiri.lifecycleEvents)
+
+        // Enable twice -> onEnable() invoked only once
+        assertTrue(registry.setEnabled("kiri", true))
+        assertTrue(registry.setEnabled("kiri", true))
+        assertEquals(listOf("register", "enable"), kiri.lifecycleEvents)
+    }
+
+    @Test
+    fun sanitizesPersistedDisabledConfigForNonDisableableCoreModule() = runTest {
+        val repo = InMemoryModuleConfigRepository(
+            initialConfigs = listOf(
+                ModuleConfig(moduleId = "tasks", isEnabled = false)
+            )
+        )
+        val registry = createRegistry(repo)
+        val tasks = fakeModule("tasks", category = ModuleCategory.CORE)
+
+        registry.register(tasks)
+
+        assertEquals(listOf("tasks"), registry.enabledModules.value.map { it.descriptor.id })
+        assertEquals(true, repo.getByModuleId("tasks")?.isEnabled)
+        assertEquals(listOf("register", "enable"), tasks.lifecycleEvents)
+    }
+
     private class FakeModule(
         override val descriptor: ModuleDescriptor
     ) : OnMindModule {

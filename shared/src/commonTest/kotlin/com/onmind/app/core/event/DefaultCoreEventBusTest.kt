@@ -53,4 +53,29 @@ class DefaultCoreEventBusTest {
         assertEquals(listOf<CoreEvent>(afterSubscribe), received)
         job.cancel()
     }
+
+    @Test
+    fun fansOutToMultipleSubscribersAndStopsDeliveringAfterCancellation() = runTest {
+        val bus = DefaultCoreEventBus()
+        val firstSubscriber = mutableListOf<CoreEvent>()
+        val secondSubscriber = mutableListOf<CoreEvent>()
+
+        val firstJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            bus.events.collect { firstSubscriber.add(it) }
+        }
+        val secondJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            bus.events.collect { secondSubscriber.add(it) }
+        }
+
+        val event1 = CoreEvent.TaskCompleted(taskId = 1L, completed = true)
+        val event2 = CoreEvent.HabitLogged(habitId = 2L, completedToday = 1, totalToday = 3)
+
+        bus.publish(event1)
+        firstJob.cancel() // simulates an add-on being disabled
+        bus.publish(event2)
+
+        assertEquals(listOf<CoreEvent>(event1), firstSubscriber)
+        assertEquals(listOf<CoreEvent>(event1, event2), secondSubscriber)
+        secondJob.cancel()
+    }
 }
