@@ -76,4 +76,5 @@ Test location: `shared/src/androidDeviceTest/`
 
 ## Documentation
 
-Further technical documentation and development guidelines are available in the [Project Wiki](https://github.com/akuumaa/mse_project/wiki).
+- Architecture Decision Records: [ADR-01: Modular Core Architecture & Module Interfaces](docs/adr/ADR-01-modular-core-architecture.md)
+- Further technical documentation and development guidelines are available in the [Project Wiki](https://github.com/akuumaa/mse_project/wiki).
