@@ -7,6 +7,7 @@ import com.onmind.app.core.api.module.OnMindModule
 import com.onmind.app.core.api.registry.ModuleRegistry
 import com.onmind.app.core.api.storage.ModuleStorageProvider
 import com.onmind.app.core.config.InMemoryModuleConfigRepository
+import com.onmind.app.core.data.local.CoreDatabase
 import com.onmind.app.core.event.DefaultCoreEventBus
 import com.onmind.app.core.registry.DefaultModuleRegistry
 import com.onmind.app.core.storage.InMemoryModuleStorageProvider
@@ -20,8 +21,17 @@ import kotlinx.coroutines.sync.withLock
  *
  * Adding a new bundled feature module requires only adding its entry to [defaultModules]
  * without modifying any existing feature module.
+ *
+ * Platform entry points create exactly one instance per process (Android: `OnMindApplication`)
+ * and pass in platform-specific resources such as [coreDatabase]. No global database
+ * singleton exists; repositories receive the database from here.
+ *
+ * @param coreDatabase Central Core database (`core.db`). `null` on targets without a
+ * persistent database yet (web, see #46) and in pure unit tests, where in-memory
+ * implementations are used instead.
  */
 class AppContainer(
+    val coreDatabase: CoreDatabase? = null,
     val eventBus: CoreEventBus = DefaultCoreEventBus(),
     val storageProvider: ModuleStorageProvider = InMemoryModuleStorageProvider(),
     val configRepository: ModuleConfigRepository = InMemoryModuleConfigRepository(),

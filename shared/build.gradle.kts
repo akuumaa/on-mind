@@ -7,8 +7,6 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.androidx.room3)
 }
 
 fun hasExecutableOnPath(names: List<String>): Boolean {
@@ -82,8 +80,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
-            //sql driver for android
-            implementation(libs.androidx.sqlite.bundled)
         }
         commonMain.dependencies {
             api(project(":core:api"))
@@ -99,7 +95,6 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
-            implementation(libs.androidx.room3.runtime)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -118,12 +113,4 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
-    add("kspAndroid", libs.androidx.room3.compiler)
-    add("kspJs", libs.androidx.room3.compiler)
-    add("kspWasmJs", libs.androidx.room3.compiler)
-}
-
-//room json export
-room3 {
-    schemaDirectory("$projectDir/schemas")
 }
