@@ -46,7 +46,7 @@ Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
 Local JVM tests that do not require an Android device or emulator.
 
 ```bash
-./gradlew :shared:testAndroidHostTest
+./gradlew :shared:testAndroidHostTest :core:data:testAndroidHostTest
 ```
 
 ### Android Device Tests
@@ -54,10 +54,10 @@ Local JVM tests that do not require an Android device or emulator.
 Instrumentation tests that require a running Android emulator or a connected Android device with USB debugging enabled.
 
 ```bash
-./gradlew :shared:connectedAndroidDeviceTest
+./gradlew :core:data:connectedAndroidDeviceTest
 ```
 
-Test location: `shared/src/androidDeviceTest/`
+Test location: `core/data/src/androidDeviceTest/` (Core database persistence)
 
 
 ### Web Tests

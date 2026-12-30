@@ -12,8 +12,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val appContainer = (application as OnMindApplication).appContainer
+
         setContent {
-            App()
+            App(appContainer = appContainer)
         }
     }
 }
