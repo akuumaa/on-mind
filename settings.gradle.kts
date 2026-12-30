@@ -1,6 +1,7 @@
 rootProject.name = "OnMInd"
 
 pluginManagement {
+    includeBuild("build-logic")
     repositories {
         google {
             mavenContent {
@@ -30,3 +31,7 @@ dependencyResolutionManagement {
 include(":androidApp")
 include(":shared")
 include(":webApp")
+include(":core:api")
+include(":core:ui")
+include(":core:data")
+include(":feature:sample")
