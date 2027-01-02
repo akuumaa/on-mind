@@ -10,6 +10,11 @@ plugins {
 
 kotlin {
     android {
+        // Required by the Compose plugin: it copies Compose resources into the Android
+        // assets of the device test APK, which needs Android resources to be enabled.
+        androidResources {
+            enable = true
+        }
         withDeviceTestBuilder {
             sourceSetTreeName = "test"
         }.configure {

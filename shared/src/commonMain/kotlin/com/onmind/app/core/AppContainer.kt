@@ -8,6 +8,7 @@ import com.onmind.app.core.api.registry.ModuleRegistry
 import com.onmind.app.core.api.storage.ModuleStorageProvider
 import com.onmind.app.core.config.InMemoryModuleConfigRepository
 import com.onmind.app.core.data.local.CoreDatabase
+import com.onmind.app.core.data.repository.createModuleConfigRepository
 import com.onmind.app.core.event.DefaultCoreEventBus
 import com.onmind.app.core.registry.DefaultModuleRegistry
 import com.onmind.app.core.storage.InMemoryModuleStorageProvider
@@ -29,12 +30,15 @@ import kotlinx.coroutines.sync.withLock
  * @param coreDatabase Central Core database (`core.db`). `null` on targets without a
  * persistent database yet (web, see #46) and in pure unit tests, where in-memory
  * implementations are used instead.
+ * @param configRepository Module configuration storage. Defaults to the Room implementation
+ * in [coreDatabase] (#35) and falls back to in-memory storage when no database is available.
  */
 class AppContainer(
     val coreDatabase: CoreDatabase? = null,
     val eventBus: CoreEventBus = DefaultCoreEventBus(),
     val storageProvider: ModuleStorageProvider = InMemoryModuleStorageProvider(),
-    val configRepository: ModuleConfigRepository = InMemoryModuleConfigRepository(),
+    val configRepository: ModuleConfigRepository =
+        coreDatabase?.createModuleConfigRepository() ?: InMemoryModuleConfigRepository(),
     private val initialModulesFactory: () -> List<OnMindModule> = { defaultModules() }
 ) {
     val coreServices: CoreServices = DefaultCoreServices(

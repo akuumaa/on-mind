@@ -4,27 +4,27 @@ import androidx.room3.ConstructedBy
 import androidx.room3.Database
 import androidx.room3.RoomDatabase
 import androidx.room3.RoomDatabaseConstructor
-import com.onmind.app.core.data.local.dao.ExampleDao
-import com.onmind.app.core.data.local.entity.ExampleEntity
+import com.onmind.app.core.data.local.dao.ModuleConfigDao
+import com.onmind.app.core.data.local.entity.ModuleConfigEntity
 
 /**
  * Central Core database (`core.db`) owned by `:core:data` (ADR-01 §2.4, #43).
  *
- * Holds Core-owned data only (e.g. module configurations, scoped module key-value entries).
- * Feature modules never add their entities here; they own isolated per-module databases.
+ * Holds Core-owned data only (module configurations; scoped module key-value entries follow
+ * in #44). Feature modules never add their entities here; they own isolated per-module databases.
  *
- * Note: [ExampleEntity] is a temporary placeholder because Room requires at least one entity.
- * It is replaced by the module configuration entity in #35.
+ * Access goes through public factory functions such as `createModuleConfigRepository()`;
+ * DAOs and entities stay `internal` to this module (NF10).
  */
 @Database(
-    entities = [ExampleEntity::class],
+    entities = [ModuleConfigEntity::class],
     version = 1,
     exportSchema = true
 )
 @ConstructedBy(CoreDatabaseConstructor::class)
 abstract class CoreDatabase : RoomDatabase() {
 
-    abstract fun exampleDao(): ExampleDao
+    internal abstract fun moduleConfigDao(): ModuleConfigDao
 
     companion object {
         /** Default file name of the Core database. */
