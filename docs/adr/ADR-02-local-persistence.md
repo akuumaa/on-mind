@@ -77,7 +77,18 @@ _TODO (#46): Room web driver / OPFS vs. in-memory for the MVP._
 
 ### 2.7 No automatic network transmission (#47)
 
-_TODO (#47): Android Auto Backup disabled, no `INTERNET` permission, no telemetry dependencies._
+- **Backup disabled:** `android:allowBackup="false"` turns off Android Auto Backup to Google
+  Drive. Because Android 12+ ignores `allowBackup` for device-to-device transfer,
+  `android:dataExtractionRules` additionally excludes all data domains from cloud backup and
+  device transfer (`res/xml/data_extraction_rules.xml`).
+- **No network permission:** the merged manifest (app + all dependencies) declares no
+  `INTERNET`, `ACCESS_NETWORK_STATE` or `ACCESS_WIFI_STATE` permission. The Gradle task
+  `:androidApp:verify<Variant>NoNetworkPermission` enforces this on every `assemble`/`check`,
+  so a dependency that silently adds network access breaks the build (incl. CI).
+- **No telemetry:** no analytics, crash reporting or tracking SDKs are included (reviewed in
+  `gradle/libs.versions.toml`, 2027-01).
+- **Future exception:** features that need the network on explicit user action (module catalog,
+  #20) must remove the permission from the check deliberately and extend this section.
 
 ---
 
@@ -89,6 +100,7 @@ _TODO (#47): Android Auto Backup disabled, no `INTERNET` permission, no telemetr
 | **Database lifetime** | One instance in `AppContainer`, created in `Application` | Global `DatabaseProvider` singleton | Slightly more wiring, **in exchange for** testability (inject test databases) and no hidden global state (ADR-01 §3). |
 | **Visibility of Core tables** | `internal` entities/DAOs + public factory function | Public entities/DAOs | One extra factory function, **in exchange for** compile-time protection of Core tables from feature modules (NF10). |
 | **Write-failure handling** | Snapshot + rollback in registry | Compute-persist-apply rewrite of every registry method | Rollback keeps the (tested) registry logic unchanged, **at the cost of** copying a small map per change. |
+| **Network guard** | Build-time check of the merged manifest | Manual review only | A small custom Gradle task, **in exchange for** automatic detection when a dependency adds network access. |
 
 ---
 
@@ -101,5 +113,6 @@ _TODO (#47): Android Auto Backup disabled, no `INTERNET` permission, no telemetr
 | `CoreDatabasePersistenceTest` | `:core:data` androidDeviceTest | Configs survive closing/reopening the real `core.db` |
 | `DefaultModuleRegistryTest` (failure cases) | `:shared` commonTest | Registry state unchanged when a write fails |
 | `ModuleConfigRestartTest` | `:shared` androidDeviceTest | Enabled state, favorites and order restored by a fresh `AppContainer` after restart |
+| `verifyDebugNoNetworkPermission` | `:androidApp` Gradle task | No network permission in the merged manifest (fails the build otherwise) |
 
 _Final acceptance evidence (restart, disable/enable, isolation, offline) is added in #48._
