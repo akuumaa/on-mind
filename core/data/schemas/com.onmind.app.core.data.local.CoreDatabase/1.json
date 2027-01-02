@@ -2,36 +2,47 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "420718a91018ee397e7fd328f978ed64",
+    "identityHash": "a40322147cd31b3767a7636134b9835a",
     "entities": [
       {
-        "tableName": "examples",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `value` TEXT NOT NULL)",
+        "tableName": "module_configs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`module_id` TEXT NOT NULL, `is_enabled` INTEGER NOT NULL, `is_favorite` INTEGER NOT NULL, `favorite_order` INTEGER, PRIMARY KEY(`module_id`))",
         "fields": [
           {
-            "fieldPath": "id",
-            "columnName": "id",
+            "fieldPath": "moduleId",
+            "columnName": "module_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isEnabled",
+            "columnName": "is_enabled",
             "affinity": "INTEGER",
             "notNull": true
           },
           {
-            "fieldPath": "value",
-            "columnName": "value",
-            "affinity": "TEXT",
+            "fieldPath": "isFavorite",
+            "columnName": "is_favorite",
+            "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "favoriteOrder",
+            "columnName": "favorite_order",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
-          "autoGenerate": true,
+          "autoGenerate": false,
           "columnNames": [
-            "id"
+            "module_id"
           ]
         }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '420718a91018ee397e7fd328f978ed64')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a40322147cd31b3767a7636134b9835a')"
     ]
   }
 }

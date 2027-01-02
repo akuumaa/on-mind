@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import com.onmind.app.core.DefaultCoreServices
 import com.onmind.app.core.api.CoreServices
 import com.onmind.app.core.api.config.ModuleConfig
+import com.onmind.app.core.api.config.ModuleConfigRepository
 import com.onmind.app.core.api.module.ModuleCategory
 import com.onmind.app.core.api.module.ModuleDescriptor
 import com.onmind.app.core.api.module.OnMindModule
@@ -32,7 +33,7 @@ class DefaultModuleRegistryTest {
     ).build()
 
     private fun createRegistry(
-        repo: InMemoryModuleConfigRepository = InMemoryModuleConfigRepository()
+        repo: ModuleConfigRepository = InMemoryModuleConfigRepository()
     ): DefaultModuleRegistry {
         val services = DefaultCoreServices(
             eventBus = DefaultCoreEventBus(),
@@ -293,6 +294,120 @@ class DefaultModuleRegistryTest {
         assertEquals(listOf("tasks"), registry.enabledModules.value.map { it.descriptor.id })
         assertEquals(true, repo.getByModuleId("tasks")?.isEnabled)
         assertEquals(listOf("register", "enable"), tasks.lifecycleEvents)
+    }
+
+    // --- Persistence failure handling (#35) ---------------------------------------------------
+
+    @Test
+    fun failedWriteWhenEnablingKeepsModuleDisabledAndSkipsLifecycle() = runTest {
+        val repo = FailingModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val kiri = fakeModule("kiri")
+        registry.register(kiri)
+
+        repo.failWrites = true
+        assertFailsWith<IllegalStateException> { registry.setEnabled("kiri", true) }
+
+        assertTrue(registry.enabledModules.value.isEmpty())
+        assertEquals(false, registry.allModules.value.single().config.isEnabled)
+        assertEquals(listOf("register"), kiri.lifecycleEvents)
+
+        // Registry stays usable once the storage works again.
+        repo.failWrites = false
+        assertTrue(registry.setEnabled("kiri", true))
+        assertEquals(listOf("kiri"), registry.enabledModules.value.map { it.descriptor.id })
+        assertEquals(true, repo.getByModuleId("kiri")?.isEnabled)
+    }
+
+    @Test
+    fun failedWriteWhenDisablingFavoriteKeepsModuleEnabledAndPinned() = runTest {
+        val repo = FailingModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val kiri = fakeModule("kiri", defaultEnabled = true)
+        registry.register(kiri)
+        assertTrue(registry.setFavorite("kiri", true))
+
+        repo.failWrites = true
+        assertFailsWith<IllegalStateException> { registry.setEnabled("kiri", false) }
+
+        assertEquals(listOf("kiri"), registry.favoriteModules.value.map { it.descriptor.id })
+        val config = registry.allModules.value.single().config
+        assertEquals(ModuleConfig(moduleId = "kiri", isEnabled = true, isFavorite = true, favoriteOrder = 0), config)
+        assertEquals(listOf("register", "enable"), kiri.lifecycleEvents)
+    }
+
+    @Test
+    fun failedWriteWhenPinningKeepsModuleUnpinned() = runTest {
+        val repo = FailingModuleConfigRepository()
+        val registry = createRegistry(repo)
+        registry.register(fakeModule("tasks", category = ModuleCategory.CORE))
+
+        repo.failWrites = true
+        assertFailsWith<IllegalStateException> { registry.setFavorite("tasks", true) }
+
+        assertTrue(registry.favoriteModules.value.isEmpty())
+        assertEquals(listOf("tasks"), registry.moreModules.value.map { it.descriptor.id })
+        assertEquals(false, registry.allModules.value.single().config.isFavorite)
+    }
+
+    @Test
+    fun failedWriteWhenReorderingKeepsPreviousOrder() = runTest {
+        val repo = FailingModuleConfigRepository()
+        val registry = createRegistry(repo)
+        registry.register(fakeModule("tasks", category = ModuleCategory.CORE))
+        registry.register(fakeModule("notes", category = ModuleCategory.CORE))
+        assertTrue(registry.setFavorite("tasks", true))
+        assertTrue(registry.setFavorite("notes", true))
+
+        repo.failWrites = true
+        assertFailsWith<IllegalStateException> { registry.reorderFavorites(listOf("notes", "tasks")) }
+
+        assertEquals(listOf("tasks", "notes"), registry.favoriteModules.value.map { it.descriptor.id })
+        assertEquals(
+            listOf(0, 1),
+            listOf("tasks", "notes").map { id ->
+                registry.allModules.value.single { it.module.descriptor.id == id }.config.favoriteOrder
+            }
+        )
+    }
+
+    @Test
+    fun failedWriteWhenUnregisteringKeepsModuleRegistered() = runTest {
+        val repo = FailingModuleConfigRepository()
+        val registry = createRegistry(repo)
+        val kiri = fakeModule("kiri", defaultEnabled = true)
+        registry.register(kiri)
+
+        repo.failWrites = true
+        assertFailsWith<IllegalStateException> { registry.unregister("kiri") }
+
+        assertSame(kiri, registry.getModule("kiri"))
+        assertEquals(listOf("kiri"), registry.enabledModules.value.map { it.descriptor.id })
+        assertEquals(listOf("register", "enable"), kiri.lifecycleEvents)
+    }
+
+    /** In-memory repository whose write operations can be switched to fail. */
+    private class FailingModuleConfigRepository(
+        private val delegate: InMemoryModuleConfigRepository = InMemoryModuleConfigRepository()
+    ) : ModuleConfigRepository by delegate {
+        var failWrites: Boolean = false
+
+        private fun checkWritable() = check(!failWrites) { "Simulated storage failure" }
+
+        override suspend fun upsert(config: ModuleConfig) {
+            checkWritable()
+            delegate.upsert(config)
+        }
+
+        override suspend fun upsertAll(configs: List<ModuleConfig>) {
+            checkWritable()
+            delegate.upsertAll(configs)
+        }
+
+        override suspend fun deleteByModuleId(moduleId: String) {
+            checkWritable()
+            delegate.deleteByModuleId(moduleId)
+        }
     }
 
     private class FakeModule(

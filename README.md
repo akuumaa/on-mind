@@ -54,10 +54,12 @@ Local JVM tests that do not require an Android device or emulator.
 Instrumentation tests that require a running Android emulator or a connected Android device with USB debugging enabled.
 
 ```bash
-./gradlew :core:data:connectedAndroidDeviceTest
+./gradlew :core:data:connectedAndroidDeviceTest :shared:connectedAndroidDeviceTest
 ```
 
-Test location: `core/data/src/androidDeviceTest/` (Core database persistence)
+Test locations:
+- `core/data/src/androidDeviceTest/` (Core database persistence)
+- `shared/src/androidDeviceTest/` (module configuration restored after app restart)
 
 
 ### Web Tests
@@ -76,5 +78,7 @@ Test location: `core/data/src/androidDeviceTest/` (Core database persistence)
 
 ## Documentation
 
-- Architecture Decision Records: [ADR-01: Modular Core Architecture & Module Interfaces](docs/adr/ADR-01-modular-core-architecture.md)
+- Architecture Decision Records:
+  - [ADR-01: Modular Core Architecture & Module Interfaces](docs/adr/ADR-01-modular-core-architecture.md)
+  - [ADR-02: Local Persistence & Offline-First Storage](docs/adr/ADR-02-local-persistence.md) (draft)
 - Further technical documentation and development guidelines are available in the [Project Wiki](https://github.com/akuumaa/mse_project/wiki).

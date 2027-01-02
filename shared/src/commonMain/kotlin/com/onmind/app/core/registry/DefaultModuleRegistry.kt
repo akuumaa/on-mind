@@ -84,12 +84,16 @@ class DefaultModuleRegistry(
                 "Module '$moduleId' cannot be unregistered while an enabled module depends on it."
             }
 
-            modules.remove(moduleId)
-            val compacted = if (existing.config.isFavorite) compactFavoritesLocked() else emptyList()
-            if (compacted.isNotEmpty()) {
-                configRepository.upsertAll(compacted)
+            rollbackOnFailureLocked {
+                modules.remove(moduleId)
+                val compacted = if (existing.config.isFavorite) compactFavoritesLocked() else emptyList()
+                // Delete first: if the compaction write fails afterwards, the stored favorite
+                // orders merely contain a gap, which sorting and the next compaction tolerate.
+                configRepository.deleteByModuleId(moduleId)
+                if (compacted.isNotEmpty()) {
+                    configRepository.upsertAll(compacted)
+                }
             }
-            configRepository.deleteByModuleId(moduleId)
             emitSnapshotLocked()
             existing
         }
@@ -115,15 +119,17 @@ class DefaultModuleRegistry(
                     isFavorite = false,
                     favoriteOrder = null
                 )
-                modules[moduleId] = existing.copy(config = updatedConfig)
+                rollbackOnFailureLocked {
+                    modules[moduleId] = existing.copy(config = updatedConfig)
 
-                val changedConfigs = buildList {
-                    add(updatedConfig)
-                    if (existing.config.isFavorite) {
-                        addAll(compactFavoritesLocked())
+                    val changedConfigs = buildList {
+                        add(updatedConfig)
+                        if (existing.config.isFavorite) {
+                            addAll(compactFavoritesLocked())
+                        }
                     }
+                    configRepository.upsertAll(changedConfigs)
                 }
-                configRepository.upsertAll(changedConfigs)
             } else {
                 val dependenciesSatisfied = existing.module.descriptor.requiredModuleIds.all { reqId ->
                     modules[reqId]?.config?.isEnabled == true
@@ -136,8 +142,10 @@ class DefaultModuleRegistry(
                     isFavorite = false,
                     favoriteOrder = null
                 )
-                modules[moduleId] = existing.copy(config = updatedConfig)
-                configRepository.upsert(updatedConfig)
+                rollbackOnFailureLocked {
+                    modules[moduleId] = existing.copy(config = updatedConfig)
+                    configRepository.upsert(updatedConfig)
+                }
             }
 
             emitSnapshotLocked()
@@ -165,20 +173,24 @@ class DefaultModuleRegistry(
                 isFavorite = true,
                 favoriteOrder = currentFavorites.size
             )
-            modules[moduleId] = existing.copy(config = updatedConfig)
-            configRepository.upsert(updatedConfig)
+            rollbackOnFailureLocked {
+                modules[moduleId] = existing.copy(config = updatedConfig)
+                configRepository.upsert(updatedConfig)
+            }
         } else {
             val updatedConfig = existing.config.copy(
                 isFavorite = false,
                 favoriteOrder = null
             )
-            modules[moduleId] = existing.copy(config = updatedConfig)
+            rollbackOnFailureLocked {
+                modules[moduleId] = existing.copy(config = updatedConfig)
 
-            val changedConfigs = buildList {
-                add(updatedConfig)
-                addAll(compactFavoritesLocked())
+                val changedConfigs = buildList {
+                    add(updatedConfig)
+                    addAll(compactFavoritesLocked())
+                }
+                configRepository.upsertAll(changedConfigs)
             }
-            configRepository.upsertAll(changedConfigs)
         }
 
         emitSnapshotLocked()
@@ -199,18 +211,23 @@ class DefaultModuleRegistry(
             val remainingInOldOrder = currentFavoriteIds.filterNot { it in requestedValidOrder }
             val finalOrder = requestedValidOrder + remainingInOldOrder
 
-            val changedConfigs = mutableListOf<ModuleConfig>()
-            finalOrder.forEachIndexed { index, id ->
-                val existing = modules.getValue(id)
-                if (existing.config.favoriteOrder != index) {
-                    val updated = existing.config.copy(favoriteOrder = index)
-                    modules[id] = existing.copy(config = updated)
-                    changedConfigs.add(updated)
+            val changed = rollbackOnFailureLocked {
+                val changedConfigs = mutableListOf<ModuleConfig>()
+                finalOrder.forEachIndexed { index, id ->
+                    val existing = modules.getValue(id)
+                    if (existing.config.favoriteOrder != index) {
+                        val updated = existing.config.copy(favoriteOrder = index)
+                        modules[id] = existing.copy(config = updated)
+                        changedConfigs.add(updated)
+                    }
                 }
+                if (changedConfigs.isNotEmpty()) {
+                    configRepository.upsertAll(changedConfigs)
+                }
+                changedConfigs.isNotEmpty()
             }
 
-            if (changedConfigs.isNotEmpty()) {
-                configRepository.upsertAll(changedConfigs)
+            if (changed) {
                 emitSnapshotLocked()
             }
         }
@@ -218,6 +235,25 @@ class DefaultModuleRegistry(
 
     override fun getModule(moduleId: String): OnMindModule? =
         _allModules.value.firstOrNull { it.module.descriptor.id == moduleId }?.module
+
+    /**
+     * Runs [block], which mutates [modules] and persists the change, and restores the previous
+     * in-memory state if persisting fails (#35).
+     *
+     * Keeps the registry consistent with the database: the public StateFlows are only updated
+     * via [emitSnapshotLocked] after [block] succeeded, so observers never see a state that was
+     * not stored. The exception is rethrown to the caller.
+     */
+    private inline fun <T> rollbackOnFailureLocked(block: () -> T): T {
+        val snapshot = LinkedHashMap(modules)
+        try {
+            return block()
+        } catch (e: Throwable) {
+            modules.clear()
+            modules.putAll(snapshot)
+            throw e
+        }
+    }
 
     private fun sanitizeConfigLocked(
         candidate: ModuleConfig,
